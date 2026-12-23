@@ -5,6 +5,8 @@
 # It is done primarily for space optimization purposes. You likely do not need this init script with a RW rootfs.
 # Example cmdline params: root=/dev/vda ro rootfstype=squashfs init=/usr/libexec/overlay-init /dev/vdb
 
+set -e
+
 mount -t tmpfs -o size=4M tmpfs /mnt
 
 OVERLAY_SCRATCH="/mnt/overlay-scratch"
