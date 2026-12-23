@@ -6,9 +6,9 @@ vms_home="$HOME/.ide/qemu-vms"
 
 # TODO: Find kernels and rootfs automatically
 vm_kernel="$vms_home/kernels/bzImage-7.4"
-vm_root_fs="$vms_home/rootfs/archlinux-v3.squashfs"
-vm_scratch_fs=""
-vm_scratch_size="15G"
+vm_rootfs_disk="$vms_home/rootfs/archlinux-v3.squashfs"
+vm_scratchfs_disk=""
+vm_scratchfs_size="15G"
 
 vm_ram_size="4G"
 vm_cpus="6"
@@ -42,8 +42,6 @@ help() {
 	exit 0
 }
 
-# TODO: Add help lines
-
 cli_pargs=()
 cli_flag_no_scratch=0
 cli_flag_reset_scratch=0
@@ -57,7 +55,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -f|--rootfs)
-      vm_root_fs="$2"
+      vm_rootfs_disk="$2"
       shift 2
       ;;
     --ram)
@@ -74,7 +72,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --scratch-size)
       cli_flag_no_scratch=0
-      vm_scratch_size="$2"
+      vm_scratchfs_size="$2"
       shift 2
       ;;
     --reset-scratch)
@@ -125,8 +123,8 @@ if [[ ! -f $vm_kernel ]]; then
     bail
 fi
 
-if [[ ! -f $vm_root_fs ]]; then
-    >&2 echo "Error: Kernel RootFS '$vm_root_fs' doesn't exist!"
+if [[ ! -f $vm_rootfs_disk ]]; then
+    >&2 echo "Error: Kernel RootFS '$vm_rootfs_disk' doesn't exist!"
     bail
 fi
 
@@ -134,41 +132,40 @@ kernel_ip="ip=$vm_static_ip::$vm_gateway_ip:255.255.255.0::eth0:off"
 vm_cmdline="console=ttyS0 reboot=k panic=1 pci=off loglevel=3 $kernel_ip"
 vm_drives=(-device virtio-blk-device,drive=vda)
 
-if [[ $vm_root_fs = *.squashfs ]]; then
+if [[ $vm_rootfs_disk = *.squashfs ]]; then
 
     >&2 echo "Notice: Rootfs is readonly"
     vm_cmdline+=" root=/dev/vda ro rootfstype=squashfs"
-    vm_drives+=(-drive id=vda,file=$vm_root_fs,format=raw,if=none,readonly=on)
+    vm_drives+=(-drive id=vda,file=$vm_rootfs_disk,format=raw,if=none,readonly=on)
 
     if (( ! $cli_flag_no_scratch )) ; then
 
-	    # TODO: Use a qcow2 scratch disk
-        vm_scratch_fs="$vm_workdir/scratch.ext4"
+        vm_scratchfs_disk="$vm_workdir/scratch.ext4"
 
-        if (( $cli_flag_reset_scratch )) && [[ -f $vm_scratch_fs ]]; then
-            rm $vm_scratch_fs
+        if (( $cli_flag_reset_scratch )) && [[ -f $vm_scratchfs_disk ]]; then
+            rm $vm_scratchfs_disk
         fi
 
-        if [[ ! -f $vm_scratch_fs ]]; then
+        if [[ ! -f $vm_scratchfs_disk ]]; then
             >&2 echo "Notice: Scratch disk is being created..."
-            fallocate -l $vm_scratch_size $vm_scratch_fs
-            /usr/sbin/mkfs.ext4 $vm_scratch_fs
+            fallocate -l $vm_scratchfs_size $vm_scratchfs_disk
+            /usr/sbin/mkfs.ext4 -E "root_owner=0:0" $vm_scratchfs_disk
         fi
 
     else
         >&2 echo "Notice: No scratch disk added. VM is read-only."
     fi
 
-    if [[ -n $vm_scratch_fs ]]; then
+    if [[ -n $vm_scratchfs_disk ]]; then
         >&2 echo "Notice: Use OverlayInit"
         vm_cmdline+=" init=/usr/libexec/overlay-init"
         vm_drives+=(-device virtio-blk-device,drive=vdb)
-        vm_drives+=(-drive id=vdb,file=$vm_scratch_fs,format=raw,if=none)
+        vm_drives+=(-drive id=vdb,file=$vm_scratchfs_disk,format=raw,if=none)
     fi
 
 else
     vm_cmdline+=" root=/dev/vda rw"
-    vm_drives+=(-drive id=vda,file=$vm_root_fs,format=raw,if=none)
+    vm_drives+=(-drive id=vda,file=$vm_rootfs_disk,format=raw,if=none)
 fi
 
 vm_hostfwd="hostfwd=tcp:$vm_hostfwd_addr:$vm_hostfwd_ssh-$vm_static_ip:22"
