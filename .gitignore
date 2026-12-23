@@ -1,0 +1,5 @@
+firecracker-vm/src/rootfs/ssh/authorized_keys
+firecracker-vm/.kernel-build
+
+qemu-vm/.kernel-build
+qemu-vm/src/rootfs/ssh/authorized_keys

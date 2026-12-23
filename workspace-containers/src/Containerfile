@@ -1,0 +1,94 @@
+ARG ZED_VERSION=1.19.2
+ARG EDITOR_USER=zed
+
+# Start by getting packages needed to download binaries. This stage should be easy to cache
+FROM docker.io/library/debian:13 AS editor-download
+
+# Install curl and archive utils
+RUN export DEBIAN_FRONTEND=noninteractive &&\
+	apt-get update && \
+	apt-get -y install --no-install-recommends \
+		curl \
+		ca-certificates \
+		tar \
+		gzip \
+		xz-utils \
+		git
+
+FROM editor-download AS editor-base
+
+ARG ZED_VERSION
+
+WORKDIR /opt/zeditor
+
+# Download and extract zed binary
+RUN curl -fL https://github.com/zed-industries/zed/releases/download/v${ZED_VERSION}/zed-linux-x86_64.tar.gz | \
+	tar -xzvf - --strip-components=1
+
+# Set-up binary symlinks
+RUN ln -s /opt/zeditor/bin/zed /usr/bin/zed
+RUN ln -s /opt/zeditor/libexec/zed-editor /usr/bin/zed-editor
+
+# Finalize image by installing GUI dependencies and configuring editor user
+FROM editor-base
+
+ARG ZED_VERSION
+ARG EDITOR_USER
+
+# Install GUI dependencies
+RUN export DEBIAN_FRONTEND=noninteractive &&\
+	apt-get update && \
+	apt-get -y install --no-install-recommends \
+		fontconfig \
+		locales \
+		libwayland-client0 \
+		libwayland-egl1 \
+		libegl1 \
+		libglib2.0-0t64 \
+		libvulkan1 \
+		libasound2t64 \
+		libxkbcommon0 \
+		libxcursor1 \
+		breeze-cursor-theme \
+		xcursor-themes
+
+# Generate system locale
+RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen
+
+# Set a more fitting bashrc script
+COPY ./bash.bashrc /etc/bash.bashrc
+COPY ./bash.bashrc /etc/skel/.bashrc
+
+# Create editor user and assign it to GPU group(s)
+RUN useradd -m -s /bin/bash ${EDITOR_USER}
+RUN getent group render || groupadd render
+RUN usermod -aG render ${EDITOR_USER}
+
+# Switch to editor user
+USER ${EDITOR_USER}
+WORKDIR /workspace
+
+# Set worktree ownership to editor user
+RUN chown ${EDITOR_USER} .
+
+# Pre-create config dir to avoid permissions nonsense when mounting global config
+RUN mkdir -p /home/${EDITOR_USER}/.config/zed
+
+# Set locale
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US:en
+ENV LC_ALL=en_US.UTF-8
+
+# Disable Zed auto updates
+ENV ZED_UPDATE_EXPLANATION="Please use your container engine to update zed."
+
+# Add IDE metadata
+
+LABEL dev.maddsua.ide.id="zed-editor"
+LABEL dev.maddsua.ide.editor="zed-editor"
+LABEL dev.maddsua.ide.editor_version=${ZED_VERSION}
+LABEL dev.maddsua.ide.os="linux/debian"
+LABEL dev.maddsua.ide.os_release="trixie"
+LABEL dev.maddsua.ide.summary="Zed Editor"
+
+ENTRYPOINT [ "/opt/zeditor/libexec/zed-editor" ]
